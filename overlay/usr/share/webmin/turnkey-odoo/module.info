@@ -1,0 +1,5 @@
+name=turnkey-odoo
+desc=Odoo Primary Database
+longdesc=Select the database for the Odoo website and sign-ins.
+category=servers
+version=1.0

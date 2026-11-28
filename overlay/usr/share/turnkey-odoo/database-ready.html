@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Odoo database ready</title>
+  <style>
+    body { margin: 0; background: #f7f7f7; color: #2d2a2d; font: 16px/1.55 system-ui, sans-serif; }
+    main { max-width: 36rem; margin: 8vh auto; padding: 2rem; background: white; border: 1px solid #dedade; border-radius: .5rem; }
+    h1 { margin-top: 0; font-size: 1.6rem; }
+    a { color: #714b67; }
+    @media (max-width: 640px) { main { margin: 1rem; padding: 1.5rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Database ready</h1>
+    <p>Your database operation completed. Select your database in Webmin to use it for your website and sign-ins.</p>
+    <p><a id="webmin" href="https://localhost:12321/turnkey-odoo/">Select primary database in Webmin</a></p>
+    <p>Sign in to Webmin with your server administrator account. If the dashboard opens, choose <strong>Odoo Primary Database</strong> in Webmin, or return here and open the link again. Choose the database and confirm the switch. The server may take a moment to restart Odoo.</p>
+    <p>The public website and sign-ins will use the selected database after Odoo
+      restarts. Existing databases are kept. Sign in using the administrator
+      credentials for the selected database.</p>
+    <p><a href="/web/database/manager">Return to Manage Databases</a></p>
+  </main>
+  <script>
+    const webmin = new URL('/turnkey-odoo/', window.location.href);
+    webmin.protocol = 'https:';
+    webmin.port = '12321';
+    document.getElementById('webmin').href = webmin.href;
+  </script>
+</body>
+</html>

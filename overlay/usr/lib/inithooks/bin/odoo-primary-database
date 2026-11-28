@@ -1,0 +1,194 @@
+#!/usr/bin/python3
+"""Select the single Odoo database used by the public website and sign-ins."""
+
+import configparser
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+from libinithooks.dialog_wrapper import Dialog
+# The neighboring firstboot helper is also named odoo.py; prefer the installed
+# Odoo package when reading its version.
+script_dir = str(Path(__file__).resolve().parent)
+if script_dir in sys.path:
+    sys.path.remove(script_dir)
+from odoo.release import version_info
+
+
+CONFIG = Path('/etc/odoo/odoo.conf')
+DB_NAME = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]+$')
+DB_LINE = re.compile(r'(?m)^[ \t]*db_name[ \t]*=[^\n]*$')
+
+
+class CustomFilterError(ValueError):
+    pass
+
+
+def psql(database, query):
+    return subprocess.run(
+        ['runuser', '-u', 'postgres', '--', 'psql', '-X', '-A', '-t',
+         '-v', 'ON_ERROR_STOP=1', '-d', database, '-c', query],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def databases():
+    names = psql('postgres', """
+        SELECT d.datname FROM pg_database AS d
+        JOIN pg_roles AS r ON r.oid = d.datdba
+        WHERE r.rolname = 'odoo' AND d.datallowconn AND NOT d.datistemplate
+        ORDER BY d.datname
+    """).splitlines()
+    found = []
+    for name in names:
+        if not DB_NAME.fullmatch(name):
+            continue
+        try:
+            compatible = psql(name, """
+                SELECT latest_version FROM ir_module_module WHERE name = 'base'
+            """)
+        except subprocess.CalledProcessError:
+            continue
+        if '.'.join(compatible.split('.')[:2]) == '.'.join(map(str, version_info[:2])):
+            found.append(name)
+    return found
+
+
+def settings():
+    original = CONFIG.read_text(encoding='utf-8')
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.read_string(original)
+    options = parser['options']
+    if options.get('dbfilter', '').strip():
+        raise CustomFilterError('This server uses a custom database filter. Manage domain routing in Webmin.')
+    current = options.get('db_name', '').strip()
+    if len(DB_LINE.findall(original)) > 1 or ',' in current:
+        raise ValueError('Odoo configuration has more than one primary database')
+    return original, current
+
+
+def wait_ready():
+    # Type=simple does not wait for Odoo's web server to accept requests.
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen('http://127.0.0.1:8069/web/login', timeout=2) as response:
+                if response.status == 200:
+                    return True
+        except (OSError, urllib.error.URLError):
+            pass
+        time.sleep(1)
+    return False
+
+
+def select_database(selected, expected):
+    original, current = settings()
+    if current != expected:
+        raise ValueError('The primary database changed. Review the current selection and try again.')
+    if selected == current:
+        return False
+    if selected not in databases():
+        raise ValueError('The selected database is unavailable or incompatible with this Odoo version.')
+    line = f'db_name = {selected}'
+    updated = DB_LINE.sub(line, original) if DB_LINE.search(original) else original.rstrip() + '\n' + line + '\n'
+    original_stat = CONFIG.stat()
+    write_config(updated, original_stat)
+    try:
+        subprocess.run(['systemctl', 'restart', 'odoo.service'], check=True)
+        if not wait_ready():
+            raise ValueError('Odoo did not become ready after switching.')
+        return True
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        try:
+            write_config(original, original_stat)
+            subprocess.run(['systemctl', 'restart', 'odoo.service'], check=True)
+            if not wait_ready():
+                raise ValueError('The previous website did not become ready.')
+        except (OSError, subprocess.CalledProcessError, ValueError) as rollback_error:
+            raise ValueError(f'{error} Recovery failed: {rollback_error} Check the Odoo service and configuration.') from rollback_error
+        raise ValueError(f'{error} The previous database and website were restored.') from error
+
+
+def webmin():
+    try:
+        original, current = settings()
+        if sys.argv[1] == '--webmin-status':
+            result = {'current': current, 'databases': databases()}
+        elif sys.argv[1] == '--webmin-switch' and len(sys.argv) == 4:
+            changed = select_database(sys.argv[2], sys.argv[3])
+            result = {'message': 'Primary database selected. Sign in with its administrator credentials.' if changed else 'The primary database is unchanged.'}
+        else:
+            raise ValueError('Choose a database on the Webmin page.')
+        print(json.dumps(result))
+        return 0
+    except (OSError, ValueError, KeyError, configparser.Error, subprocess.CalledProcessError) as error:
+        print(json.dumps({'message': str(error)}))
+        return 1
+
+
+def write_config(text, original_stat):
+    fd, name = tempfile.mkstemp(prefix='.odoo-primary-', dir=CONFIG.parent)
+    try:
+        os.fchown(fd, original_stat.st_uid, original_stat.st_gid)
+        os.fchmod(fd, stat.S_IMODE(original_stat.st_mode))
+        with os.fdopen(fd, 'w', encoding='utf-8') as output:
+            output.write(text)
+        os.replace(name, CONFIG)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def main():
+    dialog = Dialog('TurnKey GNU/Linux - Odoo')
+    try:
+        original, current = settings()
+        choices = databases()
+        if not choices:
+            dialog.msgbox('Odoo primary database',
+                          'No Odoo databases are available. Create or restore one '
+                          'using Manage Databases on the Odoo login page.')
+            return 0
+        if len(choices) == 1 and choices[0] == current:
+            dialog.msgbox('Odoo primary database',
+                          f'Current database: {current}\n\nCreate or restore '
+                          'another database in Odoo to select it here.')
+            return 0
+        status, selected = dialog.console.menu(
+            f'Current database: {current or "automatic"}\n\n'
+            'Select the database for the public website and sign-ins.',
+            title='Odoo primary database', width=70, height=18, menu_height=9,
+            choices=[(name, 'current' if name == current else '') for name in choices],
+            default_item=current if current in choices else choices[0],
+            ok_label='Select', cancel_label='Cancel',
+        )
+        if status != dialog.console.OK or selected == current:
+            return 0
+        if not dialog.yesno('Switch primary database',
+                            f'Switch from {current or "automatic"} to {selected}?\n\n'
+                            'The public website and sign-ins will use the selected '
+                            'database after Odoo restarts. Existing databases are kept.',
+                            yes_label='Switch', no_label='Cancel'):
+            return 0
+        dialog.infobox('Switching database and restarting Odoo. Please wait.')
+        select_database(selected, current)
+        dialog.msgbox('Primary database selected',
+                      f'Odoo now uses {selected}. Sign in with its administrator credentials.')
+        return 0
+    except CustomFilterError as error:
+        dialog.msgbox('Custom database filter', str(error))
+        return 0
+    except (OSError, ValueError, KeyError, configparser.Error, subprocess.CalledProcessError) as error:
+        dialog.error(f'Could not select the Odoo primary database: {error}')
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(webmin() if len(sys.argv) > 1 else main())

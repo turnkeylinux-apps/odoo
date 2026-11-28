@@ -191,6 +191,12 @@ a2enmod proxy_http proxy_wstunnel headers rewrite
 a2dissite 000-default
 a2ensite odoo.conf
 
+# Register the Odoo Webmin module for the server administrator. Delegated
+# Webmin accounts require an explicit module grant and TurnKey manage access.
+WEBMIN_CONFIG=/etc/webmin PERL5LIB=/usr/share/webmin \
+    perl /usr/share/webmin/module-archives/register-odoo.pl
+grep -Eq '^root:.*[[:space:]]turnkey-odoo([[:space:]]|$)' /etc/webmin/webmin.acl
+
 # Populate database
 systemctl start postgresql
 systemctl start apache2

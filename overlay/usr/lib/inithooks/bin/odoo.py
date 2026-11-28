@@ -22,7 +22,7 @@ ODOO_PASSWORD_ENV = 'TURNKEY_ODOO_ADMIN_PASSWORD'
 
 
 def set_example_admin_password(database, password):
-    """Set the example administrator password through Odoo's ORM."""
+    """Set the selected database's administrator password through Odoo's ORM."""
     environment = os.environ.copy()
     environment[ODOO_PASSWORD_ENV] = password
     script = f"""\
@@ -110,9 +110,9 @@ def main():
     if not password:
         d = Dialog('TurnKey Linux - First boot configuration')
         password = d.get_password(
-            "Odoo Database Management & example 'admin' Password",
+            "Odoo Database Management & primary administrator password",
             "Enter new password for Odoo Database Management - create/delete/manage Odoo DBs. "
-                "This password will also login to 'admin' account of default/example Odoo.",
+                "This password will also be set for the primary database's administrator.",
             blacklist=['\\', '/'])
 
     # The hook runs as root, but Odoo must derive and persist user-scoped paths
@@ -120,10 +120,11 @@ def main():
     set_odoo_config_context()
     config = load_odoo_config()
 
-    default_db = 'TurnkeylinuxExample'
-    set_example_admin_password(default_db, password)
-
     config.parse_config([f'--config={ODOO_CONFIG}'])
+    databases = config['db_name'] or []
+    if len(databases) != 1 or config['dbfilter']:
+        raise RuntimeError('Select a single primary database before resetting its administrator password')
+    set_example_admin_password(databases[0], password)
     config['data_dir'] = ODOO_DATA_DIR
     config.set_admin_password(password)
     config.save(['admin_passwd', 'data_dir'])

@@ -28,40 +28,22 @@ This appliance includes all the standard features in `TurnKey Core`_:
   port 12322 - uses SSL).
 - Webmin modules for configuring Apache2, PostgreSQL and Postfix.
 
-**To create a new Odoo Database (i.e. site)**
+**Set up your company**
 
-To create a new Odoo DB, the Odoo config file needs to be edited and the
-Odoo service restarted.
+The initial database is ready for your business. Sign in as ``admin``, open
+**Settings > Users & Companies > Companies**, and edit **My Company**.
 
-Overview of process:
-1. Edit /etc/odoo/odoo.conf
-   - change value of "db_name" from "TurnkeylinuxExample" to your desired DB
-     name
-2. Restart odoo.service
-3. Reload Odoo login screen in your browser and you should be good to go
+**Use another database**
 
-Webmin steps:
-1.
-    - Browse to 'Tools' >> 'FileManager'
-    - Navigate to '/etc/odoo' and edit the 'odoo.conf' file
-    - Edit as per step 1 above
-    - Save changes
-2.
-    - Navigate to 'System' >> 'Bootup and Shutdown'
-    - Find the "odoo.service" in the list and select it via the checkbox
-    - Scroll to the bottom and select 'Restart'
-3.
-    - As per step 3 above
+Use **Manage Databases** on the login page to create, duplicate or restore a
+database. Open **Odoo Primary Database** in Webmin, or choose **Confconsole >
+Advanced Menu > Reconfigure > Odoo primary database**. Select the database and confirm
+the switch. Odoo restarts, and the public website and sign-ins use the selected
+database. Sign in with that database's administrator credentials.
 
-CLI steps:
-1.
-    - Edit /etc/odoo/odoo.conf as per step 1
-2.
-    - Restart odoo.service::
-
-        systemctl restart odoo
-3.
-    - As per step 3 above
+Hosting multiple websites on different domains requires configuring Odoo's
+domain-to-database filter. Review Odoo's deployment documentation before
+changing the primary-database routing for a multi-site installation.
 
 **Notice for special Odoo Localization**
 
