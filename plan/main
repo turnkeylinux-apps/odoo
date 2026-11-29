@@ -1,6 +1,7 @@
 #include <turnkey/base>
 #include <turnkey/lapp>
 
+webmin-turnkey       /* Shared authenticated controls for the Odoo Webmin action */
 xfonts-75dpi
 python3-psycogreen
 

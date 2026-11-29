@@ -2,6 +2,7 @@ turnkey-odoo-19.1 (1) turnkey; urgency=medium
 
   * Guide database creation and provide a primary database selection action
     in Webmin and Confconsole, while retaining direct website routing.
+  * Include the shared Webmin module required by database selection.
 
  -- Liraz Siri <liraz@liraz.org>  Sat, 28 Nov 2026 12:55:00 +0000
 
